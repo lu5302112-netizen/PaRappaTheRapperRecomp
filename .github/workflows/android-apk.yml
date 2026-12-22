@@ -74,6 +74,24 @@ jobs:
       - name: Build arm64-v8a with Android NDK
         run: |
           NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          AR="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+
+          # Build libucontext static library for arm64-v8a
+          mkdir -p build-libucontext
+          $CC -O2 -fPIC -Iexternal/libucontext/include -Iexternal/libucontext/arch/aarch64 -Iexternal/libucontext/arch/common \
+            -c external/libucontext/arch/aarch64/getcontext.S -o build-libucontext/getcontext.o
+          $CC -O2 -fPIC -Iexternal/libucontext/include -Iexternal/libucontext/arch/aarch64 -Iexternal/libucontext/arch/common \
+            -c external/libucontext/arch/aarch64/setcontext.S -o build-libucontext/setcontext.o
+          $CC -O2 -fPIC -Iexternal/libucontext/include -Iexternal/libucontext/arch/aarch64 -Iexternal/libucontext/arch/common \
+            -c external/libucontext/arch/aarch64/swapcontext.S -o build-libucontext/swapcontext.o
+          $CC -O2 -fPIC -Iexternal/libucontext/include -Iexternal/libucontext/arch/aarch64 -Iexternal/libucontext/arch/common \
+            -c external/libucontext/arch/aarch64/startcontext.S -o build-libucontext/startcontext.o
+          $CC -O2 -fPIC -Iexternal/libucontext/include -Iexternal/libucontext/arch/aarch64 -Iexternal/libucontext/arch/common \
+            -c external/libucontext/arch/aarch64/makecontext.c -o build-libucontext/makecontext.o
+          $AR rcs build-libucontext/libucontext.a build-libucontext/*.o
+
+          # Build SDL3
           cmake -S external/SDL3 -B build-sdl3 -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
@@ -83,12 +101,16 @@ jobs:
             -DSDL_TEST_LIBRARY=OFF
           cmake --build build-sdl3 -j4
           cmake --install build-sdl3 --prefix "$PWD/sdl3-install"
+
+          # Build PaRappa runtime for Android arm64-v8a
           cmake -S . -B build-apk -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-26 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DSDL3_DIR="$PWD/sdl3-install/lib/cmake/SDL3"
+            -DSDL3_DIR="$PWD/sdl3-install/lib/cmake/SDL3" \
+            -DCMAKE_C_FLAGS="-I$PWD/external/libucontext/include" \
+            -DCMAKE_EXE_LINKER_FLAGS="$PWD/build-libucontext/libucontext.a"
           cmake --build build-apk --target psx-runtime -j4
 
       - name: Upload Android build artifact
