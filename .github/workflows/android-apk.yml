@@ -25,9 +25,10 @@ jobs:
           git clone --depth 1 --branch release-3.4.10 https://github.com/libsdl-org/SDL.git external/SDL3
           git clone --depth 1 https://github.com/kaniini/libucontext.git external/libucontext
 
-      - name: Apply Android fiber patch
+      - name: Apply Android patches (fiber, OpenGL ES, SDL3)
         run: |
           python3 - << 'PY'
+          # 1) psx_fiber.c -> libucontext
           p = "psxrecomp/runtime/src/psx_fiber.c"
           s = open(p).read()
           old = "#include <ucontext.h>"
@@ -47,6 +48,27 @@ jobs:
               s = s.replace("#include <signal.h>\n", "")
               s = s.replace(old, new, 1)
               open(p, "w").write(s)
+
+          # 2) recomp_gl.cmake -> GLESv3 + EGL on ANDROID
+          gp = "recomp-ui/cmake/recomp_gl.cmake"
+          gs = open(gp).read()
+          if "if(ANDROID)" not in gs:
+              gs = gs.replace(
+                  "function(recomp_resolve_gl out_var)",
+                  "function(recomp_resolve_gl out_var)\n    if(ANDROID)\n        set(${out_var} GLESv3 EGL PARENT_SCOPE)\n        return()\n    endif()",
+                  1,
+              )
+              open(gp, "w").write(gs)
+
+          # 3) launcher_imgui.cpp -> SDL3 storage path name
+          lp = "recomp-ui/src/common/backends/imgui/launcher_imgui.cpp"
+          ls = open(lp).read()
+          if "SDL_AndroidGetInternalStoragePath()" in ls:
+              ls = ls.replace(
+                  "SDL_AndroidGetInternalStoragePath()",
+                  "SDL_GetAndroidInternalStoragePath()",
+              )
+              open(lp, "w").write(ls)
           PY
 
       - name: Build arm64-v8a with Android NDK
